@@ -219,5 +219,136 @@ $("#send").onclick = () => { const v = $("#q").value; $("#q").value = ""; ask(v)
 $("#q").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#send").click(); } });
 showAuth();
 </script>
+<!-- BOOMI-TRACE:START  Collapsible side pane: every step the Boomi platform takes while the chat runs.
+     Front end only: it copies the agent's event stream (fetch tee) and leaves the chat code, the edge function and Boomi untouched. -->
+<style>
+  #btPane{position:fixed;top:0;right:0;height:100vh;width:380px;max-width:92vw;z-index:9000;display:flex;flex-direction:column;
+    background:#0b1a33;color:#e8eef8;font:13px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    box-shadow:-8px 0 24px rgba(0,0,0,.25);transform:translateX(100%);transition:transform .25s ease}
+  #btPane.open{transform:none}
+  #btPane header{padding:14px 16px 10px;background:#072B55;border-bottom:3px solid transparent;border-image:linear-gradient(90deg,#FF7C66,#A03291) 1}
+  #btPane header b{font-size:15px;display:block}
+  #btPane header small{color:#9fb3d1}
+  #btPane .bt-tools{display:flex;gap:6px;margin-top:8px}
+  #btPane .bt-tools button{background:#ffffff14;color:#e8eef8;border:1px solid #ffffff26;border-radius:8px;padding:4px 10px;font:inherit;cursor:pointer}
+  #btPane .bt-tools button:hover{background:#ffffff26}
+  #btList{flex:1;overflow:auto;padding:10px 12px 40px}
+  .bt-empty{color:#9fb3d1;padding:18px 6px}
+  .bt-turn{margin:6px 0 14px;border:1px solid #ffffff1f;border-radius:12px;overflow:hidden;background:#0f2242}
+  .bt-turn>.bt-q{padding:9px 11px;background:#13294f;font-weight:600;display:flex;gap:8px;align-items:flex-start}
+  .bt-turn>.bt-q span.t{flex:1;min-width:0;overflow-wrap:anywhere}
+  .bt-turn>.bt-q small{color:#9fb3d1;font-weight:400;white-space:nowrap}
+  .bt-steps{list-style:none;margin:0;padding:6px 0}
+  .bt-step{position:relative;padding:5px 11px 5px 34px;cursor:pointer}
+  .bt-step:hover{background:#ffffff0a}
+  .bt-step::before{content:"";position:absolute;left:17px;top:0;bottom:0;width:2px;background:#ffffff1f}
+  .bt-step:first-child::before{top:14px}.bt-step:last-child::before{bottom:calc(100% - 14px)}
+  .bt-step i{position:absolute;left:8px;top:5px;width:20px;height:20px;border-radius:50%;background:#0b1a33;display:grid;place-items:center;font-style:normal;font-size:12px;z-index:1;border:2px solid #2d4a7a}
+  .bt-step.tool i{border-color:#FF7C66}.bt-step.ok i{border-color:#2fbf71}.bt-step.err i{border-color:#ff5c6c}.bt-step.live i{border-color:#ffd166;animation:btp 1s infinite}
+  @keyframes btp{50%{box-shadow:0 0 0 4px #ffd16633}}
+  .bt-step .l{display:flex;gap:8px}.bt-step .l b{flex:1;font-weight:600;overflow-wrap:anywhere}
+  .bt-step .l em{color:#9fb3d1;font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bt-step .d{color:#9fb3d1;font-size:12px;overflow-wrap:anywhere}
+  .bt-step pre{display:none;margin:6px 0 2px;padding:8px;background:#06101f;border-radius:8px;font:11px/1.4 ui-monospace,Menlo,monospace;color:#cfe0ff;white-space:pre-wrap;word-break:break-word;max-height:240px;overflow:auto}
+  .bt-step.x pre{display:block}
+  #btTab{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:9001;writing-mode:vertical-rl;background:linear-gradient(180deg,#FF7C66,#A03291);
+    color:#fff;border:0;border-radius:10px 0 0 10px;padding:14px 8px;font:600 13px Inter,-apple-system,sans-serif;cursor:pointer;box-shadow:-3px 0 12px rgba(0,0,0,.25);transition:right .25s ease}
+  #btTab .n{display:inline-block;margin-top:6px;background:#fff;color:#A03291;border-radius:10px;padding:2px 5px;writing-mode:horizontal-tb;font-size:11px}
+  body.bt-open #btTab{right:min(380px,92vw)}
+  @media (min-width:1100px){ body.bt-open{padding-right:380px} }
+</style>
+<aside id="btPane" aria-label="Boomi platform steps">
+  <header><b>⚙️ What Boomi is doing</b><small>Every step on the Boomi platform for each chat message: agent session, tool calls into Boomi integrations, and the answer. Tap a step for the raw event.</small>
+    <div class="bt-tools"><button id="btClear">Clear</button><button id="btExpand">Expand all</button><button id="btClose">Hide ✕</button></div></header>
+  <div id="btList"><div class="bt-empty">Send a chat message — the Boomi steps appear here live.</div></div>
+</aside>
+<button id="btTab" title="Show the Boomi steps">⚙️ Boomi steps <span class="n" id="btN">0</span></button>
+<script>
+(function(){
+  const pane = document.getElementById("btPane"), list = document.getElementById("btList"), tab = document.getElementById("btTab");
+  const KEY = "bt_open_" + location.pathname;
+  const setOpen = on => { pane.classList.toggle("open", on); document.body.classList.toggle("bt-open", on); try { localStorage.setItem(KEY, on ? "1" : "0"); } catch(e) {} };
+  let saved = null; try { saved = localStorage.getItem(KEY); } catch(e) {}
+  setOpen(saved === null ? matchMedia("(min-width:1100px)").matches : saved === "1");
+  tab.onclick = () => setOpen(!pane.classList.contains("open"));
+  document.getElementById("btClose").onclick = () => setOpen(false);
+  document.getElementById("btClear").onclick = () => { list.innerHTML = '<div class="bt-empty">Cleared. New steps appear with the next message.</div>'; count = 0; document.getElementById("btN").textContent = "0"; };
+  document.getElementById("btExpand").onclick = e => { const on = e.target.textContent.startsWith("Expand"); list.querySelectorAll(".bt-step").forEach(s => s.classList.toggle("x", on)); e.target.textContent = on ? "Collapse all" : "Expand all"; };
+  let count = 0;
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const fnName = () => { try { return CFG.FUNCTION_NAME; } catch(e) { return "agent gateway"; } };
+  function startTurn(bodyText){
+    let msg = "", agent = ""; try { const b = JSON.parse(bodyText || "{}"); msg = b.message || ""; agent = b.agent || ""; } catch(e) {}
+    list.querySelector(".bt-empty")?.remove();
+    const box = el("div", "bt-turn"), q = el("div", "bt-q"), steps = el("ol", "bt-steps");
+    q.append(el("span", "", "💬"), el("span", "t", msg.length > 140 ? msg.slice(0, 140) + "…" : msg), el("small", "", new Date().toLocaleTimeString()));
+    box.append(q, steps); list.appendChild(box);
+    const t0 = performance.now(), turn = {steps, t0, tools: 0, live: null, agent};
+    add(turn, "📤", "Request sent to Supabase Edge Function", `${fnName()} → Boomi Agentstudio (Agent Garden) API · ${agent === "customer" ? "Customer care agent" : "Ops & Insights agent"}`, {message: msg, agent: agent || "ops"}, "live");
+    return turn;
+  }
+  function add(turn, icon, label, detail, raw, kind){
+    if (turn.live) turn.live.classList.remove("live");
+    const li = el("li", "bt-step " + (kind || "")), i = el("i", "", icon), l = el("div", "l");
+    l.append(el("b", "", label), el("em", "", "+" + ((performance.now() - turn.t0) / 1000).toFixed(1) + "s"));
+    li.append(i, l); if (detail) li.append(el("div", "d", detail));
+    if (raw !== undefined){ li.append(el("pre", "", typeof raw === "string" ? raw : JSON.stringify(raw, null, 2))); }
+    li.onclick = () => li.classList.toggle("x");
+    turn.steps.appendChild(li); turn.live = String(kind || "").includes("live") ? li : null;
+    count++; document.getElementById("btN").textContent = count;
+    if (pane.classList.contains("open")) li.scrollIntoView({block: "nearest"});
+    return li;
+  }
+  async function read(turn, stream){
+    const reader = stream.getReader(), dec = new TextDecoder(); let buf = "", ev = null, seenSession = false, answerLen = 0;
+    try {
+      while (true){
+        const {value, done} = await reader.read(); if (done) break;
+        buf += dec.decode(value, {stream: true}); let i;
+        while ((i = buf.indexOf("\n")) >= 0){
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (line.startsWith("event:")){ ev = line.slice(6).trim(); continue; }
+          if (!line.startsWith("data:")) continue;
+          const raw = line.slice(5).trim(); if (!raw || raw === "null") continue;
+          let d; try { d = JSON.parse(raw); } catch(e) { continue; }
+          const rawEv = {event: ev, data: d};
+          if (d.session_id && !seenSession){ seenSession = true;
+            add(turn, "🤖", "Boomi agent session", "Agentstudio session " + String(d.session_id).slice(0, 18) + "…", rawEv, "live"); }
+          if (ev === "progress_notification"){
+            const c = String(d.content || ""), type = String(d.type || "");
+            if (type === "GENERATING_TITLE") continue;
+            const m = /^Calling Tool:\s*(.+)$/i.exec(c);
+            if (m){ turn.tools++; add(turn, "🔧", "Tool call: " + m[1], "The agent called a Boomi integration tool (a Boomi process) to fetch or update data", rawEv, "tool live"); }
+            else add(turn, "🧠", (type ? type.replace(/_/g, " ").toLowerCase().replace(/^\w/, x => x.toUpperCase()) : "Progress") + (c ? ": " + c : ""), "", rawEv, "live");
+          } else if (ev === "message" && d.role === "agent"){
+            answerLen += (d.content || "").length;
+            add(turn, "💬", "Agent answer from Boomi", (d.content || "").replace(/[*#|_`>]/g, "").slice(0, 140) + ((d.content || "").length > 140 ? "…" : ""), rawEv, "live");
+          } else if (ev === "portal_error"){
+            add(turn, "⚠️", "Error from the Boomi agent", d.error || "Unknown error", rawEv, "err");
+          } else if (ev && ev !== "message"){
+            add(turn, "•", ev.replace(/_/g, " "), "", rawEv, "live");
+          }
+        }
+      }
+      add(turn, "✅", `Completed in ${((performance.now() - turn.t0) / 1000).toFixed(1)}s`, `${turn.tools} Boomi tool call${turn.tools === 1 ? "" : "s"} · ${answerLen} characters answered`, undefined, "ok");
+    } catch(e){ add(turn, "⚠️", "Stream interrupted", String(e), undefined, "err"); }
+  }
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async function(input, init){
+    const url = typeof input === "string" ? input : (input && input.url) || "";
+    if (!/\/functions\/v1\//.test(url) || !init || String(init.method || "GET").toUpperCase() !== "POST") return origFetch(input, init);
+    const turn = startTurn(typeof init.body === "string" ? init.body : "");
+    let res;
+    try { res = await origFetch(input, init); }
+    catch(e){ add(turn, "⚠️", "Could not reach the edge function", String(e), undefined, "err"); throw e; }
+    add(turn, res.ok ? "📡" : "⚠️", `Edge function answered HTTP ${res.status}`, res.ok ? "Streaming the Boomi agent's events" : "", undefined, res.ok ? "live" : "err");
+    if (!res.body || !res.ok) return res;
+    const [a, b] = res.body.tee(); read(turn, b);
+    return new Response(a, {status: res.status, statusText: res.statusText, headers: res.headers});
+  };
+})();
+</script>
+<!-- BOOMI-TRACE:END -->
+
 </body>
 </html>
