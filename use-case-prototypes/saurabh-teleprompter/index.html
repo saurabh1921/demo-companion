@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saurabh Teleprompter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f1ea; --panel:#ffffff; --ink:#1c1b19; --muted:#6b675f; --line:#e3ded3;
+    --accent:#d9480f; --accent-ink:#fff; --ok:#2b8a3e; --warn:#e67700; --bad:#c92a2a;
+    --stage:#0b0b0c; --stage-ink:#f5f1e8; --hl:#ffb000;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#141413; --panel:#1d1c1a; --ink:#ece8df; --muted:#9a958b; --line:#2e2c28; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);
+    font-family:"Atkinson Hyperlegible",-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:32px 16px 48px}
+  h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--muted);margin:0 0 24px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  label{display:block;font-weight:700;font-size:14px;margin:0 0 8px}
+  textarea{width:100%;min-height:340px;resize:vertical;border:1px solid var(--line);border-radius:10px;
+    padding:14px;font:inherit;font-size:16px;line-height:1.55;background:transparent;color:inherit}
+  textarea:focus,input:focus,select:focus{outline:2px solid var(--accent);outline-offset:1px}
+  .row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:18px}
+  .field{flex:0 0 auto}
+  input[type=text],select{border:1px solid var(--line);border-radius:10px;padding:10px 12px;font:inherit;font-size:18px;
+    background:transparent;color:inherit}
+  #time{width:150px;font-variant-numeric:tabular-nums;letter-spacing:.04em}
+  .stats{flex:1 1 260px;display:flex;gap:22px;flex-wrap:wrap}
+  .stat b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
+  .stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .pace{font-size:13px;margin-top:4px}
+  .opts{display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:14px;color:var(--muted)}
+  .opts label{display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0;color:inherit}
+  button{font:inherit;cursor:pointer}
+  .go{background:var(--accent);color:var(--accent-ink);border:0;border-radius:12px;padding:14px 26px;font-size:18px;font-weight:700}
+  .go:disabled{opacity:.4;cursor:not-allowed}
+  .err{color:var(--bad);font-size:13px;margin-top:6px;min-height:1em}
+  .keys{margin-top:22px;color:var(--muted);font-size:13px;line-height:1.9}
+  kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:1px 6px;font-size:12px;font-family:inherit}
+
+  /* ---------- Lightbox ---------- */
+  .lb{position:fixed;inset:0;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);
+    display:none;align-items:center;justify-content:center;z-index:50;padding:2vh 2vw}
+  .lb.open{display:flex}
+  .stage{position:relative;width:100%;height:100%;max-width:1400px;background:var(--stage);color:var(--stage-ink);
+    border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+  .stage:fullscreen{border-radius:0;max-width:none}
+  .viewport{position:absolute;inset:0;overflow:hidden}
+  .mirror .viewport{transform:scaleX(-1)}
+  .content{position:absolute;left:0;right:0;top:0;margin:0 auto;width:min(86%,1100px);
+    will-change:transform;font-size:var(--fs,54px);line-height:1.45;font-weight:700;text-align:left}
+  .content p{margin:0 0 .9em}
+  .w{transition:color .25s, opacity .25s;opacity:.95}
+  .w.past{opacity:.28}
+  .w.now{color:var(--hl);opacity:1}
+  /* fade top & bottom so the eye stays near the guide */
+  .fade{position:absolute;left:0;right:0;pointer-events:none;z-index:2}
+  .fade.top{top:0;height:24%;background:linear-gradient(var(--stage) 15%,transparent)}
+  .fade.bot{bottom:0;height:30%;background:linear-gradient(transparent,var(--stage) 85%)}
+  /* reading guide */
+  .guide{position:absolute;left:0;right:0;z-index:3;pointer-events:none;transform:translateY(-50%);
+    height:calc(var(--fs,54px)*1.5);border-top:1px solid rgba(255,176,0,.35);border-bottom:1px solid rgba(255,176,0,.35);
+    background:rgba(255,176,0,.06)}
+  .guide::before,.guide::after{content:"";position:absolute;top:50%;transform:translateY(-50%);
+    border:14px solid transparent}
+  .guide::before{left:10px;border-left-color:var(--hl)}
+  .guide::after{right:10px;border-right-color:var(--hl)}
+
+  .hud{position:absolute;left:0;right:0;top:0;z-index:5;padding:14px 20px;display:flex;align-items:center;gap:18px;
+    font-variant-numeric:tabular-nums;color:#d8d3c8;font-size:15px}
+  .remain{font-size:30px;font-weight:700;color:#fff}
+  .hud .sp{flex:1}
+  .badge{border:1px solid #3a3833;border-radius:999px;padding:3px 10px;font-size:13px}
+  .rec{display:inline-flex;align-items:center;gap:6px}
+  .dot{width:10px;height:10px;border-radius:50%;background:#555}
+  .running .dot{background:#ff3b30;animation:blink 1.2s infinite}
+  @keyframes blink{50%{opacity:.25}}
+  .progress{position:absolute;left:0;right:0;bottom:0;height:6px;background:#1f1e1c;z-index:5}
+  .progress i{display:block;height:100%;width:0;background:var(--hl)}
+
+  .bar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:6;display:flex;gap:8px;
+    background:rgba(30,29,27,.92);border:1px solid #34322d;border-radius:14px;padding:8px;transition:opacity .35s}
+  .running.idle .bar,.running.idle .hud .hint{opacity:0}
+  .running.idle{cursor:none}
+  .bar button{background:#2a2925;color:#eee;border:0;border-radius:9px;padding:10px 14px;font-size:15px;min-width:44px}
+  .bar button:hover{background:#3a3833}
+  .bar .play{background:var(--hl);color:#111;font-weight:700;min-width:110px}
+  .hint{font-size:12px;color:#8d887e;transition:opacity .35s}
+
+  .count{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;
+    font-size:28vh;font-weight:700;color:var(--hl);background:rgba(11,11,12,.55)}
+  .count.show{display:flex}
+  .done{position:absolute;inset:0;z-index:7;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;
+    background:rgba(11,11,12,.8);font-size:40px;font-weight:700}
+  .done.show{display:flex}
+  .done small{font-size:16px;color:#aaa;font-weight:400}
+  @media (max-width:600px){
+    .hud{font-size:12px;gap:10px;padding:10px 12px}.remain{font-size:22px}
+    .bar{bottom:14px;flex-wrap:wrap;justify-content:center;width:calc(100% - 24px)}
+    .bar button{padding:8px 10px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Saurabh Teleprompter</h1>
+  <p class="sub">Paste a script and set a time. The prompter scrolls at the pace that finishes your script on time.</p>
+
+  <div class="card">
+    <label for="script">Script</label>
+    <textarea id="script" placeholder="Paste or type your script here…&#10;&#10;Leave a blank line between paragraphs."></textarea>
+
+    <div class="row">
+      <div class="field">
+        <label for="time">Target time (HH:MM:SS)</label>
+        <input id="time" type="text" value="00:02:00" inputmode="numeric" autocomplete="off">
+        <div class="err" id="err"></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><b id="sWords">0</b><span>Words</span></div>
+        <div class="stat"><b id="sWpm">–</b><span>Words / min</span><div class="pace" id="sPace"></div></div>
+      </div>
+      <button class="go" id="go" disabled>Start prompter ▶</button>
+    </div>
+
+    <div class="opts">
+      <label><input type="checkbox" id="optPause" checked> Natural pauses at sentences &amp; paragraphs</label>
+      <label><input type="checkbox" id="optCount" checked> 3-2-1 countdown</label>
+      <label><input type="checkbox" id="optMirror"> Mirror (for teleprompter glass)</label>
+      <label>Text size
+        <select id="optSize">
+          <option value="40">Small</option><option value="54" selected>Medium</option>
+          <option value="68">Large</option><option value="84">Extra large</option>
+        </select>
+      </label>
+    </div>
+  </div>
+
+  <div class="keys">
+    In the prompter:
+    <kbd>Space</kbd> play / pause · <kbd>←</kbd><kbd>→</kbd> back / forward 5 s ·
+    <kbd>↑</kbd><kbd>↓</kbd> text size · <kbd>M</kbd> mirror · <kbd>F</kbd> fullscreen ·
+    <kbd>R</kbd> restart · <kbd>Esc</kbd> close.<br>
+    The pace stays locked to your target time. Changing text size or skipping never changes the finish time.
+  </div>
+</div>
+
+<!-- Lightbox teleprompter -->
+<div class="lb" id="lb" aria-hidden="true">
+  <div class="stage" id="stage">
+    <div class="viewport" id="viewport"><div class="content" id="content"></div></div>
+    <div class="fade top"></div><div class="fade bot"></div>
+    <div class="guide" id="guide"></div>
+
+    <div class="hud">
+      <span class="rec"><span class="dot"></span><span class="remain" id="hRemain">00:00</span></span>
+      <span id="hElapsed">0:00 elapsed</span>
+      <span class="sp"></span>
+      <span class="hint">move mouse to show controls</span>
+      <span class="badge" id="hWpm">– wpm</span>
+    </div>
+
+    <div class="bar">
+      <button id="bBack" title="Back 5 s (←)">⏪ 5s</button>
+      <button class="play" id="bPlay" title="Play / pause (Space)">▶ Play</button>
+      <button id="bFwd" title="Forward 5 s (→)">5s ⏩</button>
+      <button id="bSmaller" title="Smaller text (↓)">A−</button>
+      <button id="bBigger" title="Bigger text (↑)">A+</button>
+      <button id="bMirror" title="Mirror (M)">⇋</button>
+      <button id="bFull" title="Fullscreen (F)">⛶</button>
+      <button id="bRestart" title="Restart (R)">↺</button>
+      <button id="bClose" title="Close (Esc)">✕</button>
+    </div>
+
+    <div class="progress"><i id="prog"></i></div>
+    <div class="count" id="count">3</div>
+    <div class="done" id="done">Done ✓<small id="doneInfo"></small>
+      <div style="display:flex;gap:10px">
+        <button class="go" id="dRestart">↺ Again</button>
+        <button class="go" id="dClose" style="background:#333">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const script = $('script'), time = $('time'), go = $('go');
+  const lb = $('lb'), stage = $('stage'), viewport = $('viewport'), content = $('content');
+
+  // ---------- storage (optional convenience) ----------
+  const store = {
+    get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+    set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  };
+  script.value = store.get('stp.script') || '';
+  time.value = store.get('stp.time') || time.value;
+
+  // ---------- helpers ----------
+  function parseTime(s){
+    s = s.trim();
+    if (!/^\d{1,2}(:\d{1,2}){0,2}$/.test(s)) return NaN;
+    const p = s.split(':').map(Number);
+    while (p.length < 3) p.unshift(0);
+    const [h,m,sec] = p;
+    if (m > 59 || sec > 59) return NaN;
+    return h*3600 + m*60 + sec;
+  }
+  const fmt = sec => {
+    sec = Math.max(0, Math.round(sec));
+    const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60;
+    const mm = String(m).padStart(h?2:1,'0'), ss = String(s).padStart(2,'0');
+    return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  };
+  const countWords = t => (t.match(/\S+/g) || []).length;
+
+  // ---------- setup screen ----------
+  function refresh(){
+    const n = countWords(script.value), sec = parseTime(time.value);
+    $('sWords').textContent = n.toLocaleString();
+    const err = $('err'), pace = $('sPace');
+    if (isNaN(sec) || sec <= 0){
+      err.textContent = 'Use HH:MM:SS, e.g. 00:03:30';
+      $('sWpm').textContent = '–'; pace.textContent = ''; go.disabled = true; return;
+    }
+    err.textContent = '';
+    if (!n){ $('sWpm').textContent = '–'; pace.textContent = ''; go.disabled = true; return; }
+    const wpm = n / (sec/60);
+    $('sWpm').textContent = Math.round(wpm);
+    let msg, col;
+    if (wpm < 90)       { msg = 'Very slow. Consider a shorter time.'; col = 'var(--warn)'; }
+    else if (wpm < 120) { msg = 'Relaxed, calm delivery'; col = 'var(--ok)'; }
+    else if (wpm <= 165){ msg = 'Natural speaking pace'; col = 'var(--ok)'; }
+    else if (wpm <= 200){ msg = 'Brisk. Stay sharp.'; col = 'var(--warn)'; }
+    else                { msg = 'Too fast to speak clearly. Add time or cut words.'; col = 'var(--bad)'; }
+    pace.textContent = msg; pace.style.color = col;
+    go.disabled = false;
+    store.set('stp.script', script.value); store.set('stp.time', time.value);
+  }
+  script.addEventListener('input', refresh);
+  time.addEventListener('input', refresh);
+  time.addEventListener('blur', () => {
+    const s = parseTime(time.value);
+    if (!isNaN(s)){
+      const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+      time.value = [h,m,x].map(v=>String(v).padStart(2,'0')).join(':'); refresh();
+    }
+  });
+  refresh();
+
+  // ---------- prompter state ----------
+  let spans = [], wt = [], cum = [], total = 0, lines = [];
+  let durMs = 0, elapsed = 0, running = false, lastTs = 0, lastIdx = -1, lineHint = 0;
+  let fs = 54, counting = false, countTimer = null;
+
+  function build(){
+    const text = script.value.replace(/\r/g,'').trim();
+    const paras = text.split(/\n\s*\n/);
+    const usePause = $('optPause').checked;
+    content.innerHTML = ''; spans = []; wt = []; cum = []; total = 0;
+    paras.forEach((para, pi) => {
+      const p = document.createElement('p');
+      const words = para.match(/\S+/g) || [];
+      words.forEach((w, wi) => {
+        const s = document.createElement('span');
+        s.className = 'w'; s.textContent = w;
+        p.appendChild(s);
+        if (wi < words.length-1) p.appendChild(document.createTextNode(' '));
+        let weight = 1;
+        if (usePause){
+          if (/[.!?…]["'”’)]*$/.test(w)) weight += 0.6;
+          else if (/[,;:—–-]["'”’)]*$/.test(w)) weight += 0.25;
+          if (wi === words.length-1 && pi < paras.length-1) weight += 1.0;
+        }
+        cum.push(total); total += weight;
+        spans.push(s); wt.push(weight);
+      });
+      content.appendChild(p);
+    });
+  }
+
+  // Group words into visual lines so scrolling glides line to line at word-accurate timing.
+  function layout(){
+    content.style.setProperty('--fs', fs+'px');
+    stage.style.setProperty('--fs', fs+'px');
+    lines = []; let cur = null;
+    for (let i=0;i<spans.length;i++){
+      const s = spans[i], top = s.offsetTop;
+      if (!cur || Math.abs(top - cur.top) > fs*0.4){
+        cur = { top, h: s.offsetHeight, start: cum[i], weight: 0 };
+        lines.push(cur);
+      }
+      cur.weight += wt[i];
+    }
+    lines.forEach(l => l.c = l.top + l.h/2);
+    lineHint = 0;
+    render();
+  }
+
+  const guideY = () => viewport.clientHeight * 0.38;
+
+  function render(){
+    const frac = durMs ? Math.min(1, elapsed/durMs) : 0;
+    const w = frac * total;
+    // locate line
+    let i = Math.min(lineHint, lines.length-1);
+    while (i > 0 && lines[i].start > w) i--;
+    while (i < lines.length-1 && lines[i+1].start <= w) i++;
+    lineHint = i;
+    const L = lines[i]; let y = 0;
+    if (L){
+      const next = lines[i+1];
+      const f = L.weight ? Math.min(1,(w - L.start)/L.weight) : 0;
+      y = next ? L.c + f*(next.c - L.c) : L.c;
+    }
+    const gy = guideY();
+    content.style.transform = `translate3d(0,${(gy - y).toFixed(2)}px,0)`;
+    $('guide').style.top = gy + 'px';
+
+    // word highlighting (incremental)
+    let idx = 0, lo = 0, hi = cum.length-1;
+    while (lo <= hi){ const m=(lo+hi)>>1; if (cum[m] <= w){ idx=m; lo=m+1; } else hi=m-1; }
+    if (frac >= 1) idx = spans.length;
+    if (idx !== lastIdx){
+      if (lastIdx >= 0 && spans[lastIdx]) spans[lastIdx].classList.remove('now');
+      if (idx > lastIdx) for (let k=Math.max(0,lastIdx); k<idx; k++) spans[k].classList.add('past');
+      else for (let k=idx; k<=Math.min(lastIdx,spans.length-1); k++) spans[k].classList.remove('past');
+      if (spans[idx]) spans[idx].classList.add('now');
+      lastIdx = idx;
+    }
+
+    // HUD
+    $('hRemain').textContent = fmt((durMs - elapsed)/1000);
+    $('hElapsed').textContent = fmt(elapsed/1000) + ' elapsed';
+    $('prog').style.width = (frac*100).toFixed(2) + '%';
+  }
+
+  function tick(ts){
+    if (!running) return;
+    elapsed += ts - lastTs; lastTs = ts;
+    if (elapsed >= durMs){ elapsed = durMs; render(); finish(); return; }
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  function setRunning(on){
+    running = on;
+    stage.classList.toggle('running', on);
+    $('bPlay').textContent = on ? '❚❚ Pause' : '▶ Play';
+    if (on){ lastTs = performance.now(); requestAnimationFrame(tick); idleKick(); }
+    else stage.classList.remove('idle');
+  }
+
+  function play(){
+    if (counting) return;
+    if (elapsed >= durMs) restart();
+    if (!$('optCount').checked){ setRunning(true); return; }
+    counting = true; let n = 3; const c = $('count');
+    c.textContent = n; c.classList.add('show');
+    countTimer = setInterval(() => {
+      n--;
+      if (n <= 0){ clearInterval(countTimer); c.classList.remove('show'); counting = false; setRunning(true); }
+      else c.textContent = n;
+    }, 800);
+  }
+  function cancelCount(){ if (counting){ clearInterval(countTimer); $('count').classList.remove('show'); counting=false; } }
+  function toggle(){ if (counting) cancelCount(); else if (running) setRunning(false); else play(); }
+
+  function skip(sec){
+    elapsed = Math.max(0, Math.min(durMs, elapsed + sec*1000));
+    $('done').classList.remove('show'); render();
+  }
+  function restart(){
+    cancelCount(); setRunning(false); elapsed = 0; lastIdx = -1;
+    spans.forEach(s => s.classList.remove('past','now'));
+    $('done').classList.remove('show'); render();
+  }
+  function finish(){
+    setRunning(false);
+    $('doneInfo').textContent = `${spans.length} words in ${fmt(durMs/1000)}`;
+    $('done').classList.add('show');
+  }
+  function resize(d){ fs = Math.max(24, Math.min(140, fs + d)); layout(); }
+  function mirror(){ stage.classList.toggle('mirror'); $('optMirror').checked = stage.classList.contains('mirror'); }
+  function full(){
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen().catch(()=>{});
+  }
+
+  function open(){
+    durMs = parseTime(time.value) * 1000;
+    fs = +$('optSize').value;
+    build();
+    const wpm = Math.round(spans.length / (durMs/60000));
+    $('hWpm').textContent = wpm + ' wpm';
+    stage.classList.toggle('mirror', $('optMirror').checked);
+    lb.classList.add('open'); lb.setAttribute('aria-hidden','false');
+    document.body.style.overflow = 'hidden';
+    elapsed = 0; lastIdx = -1;
+    requestAnimationFrame(() => { layout(); play(); });
+  }
+  function close(){
+    cancelCount(); setRunning(false);
+    if (document.fullscreenElement) document.exitFullscreen();
+    lb.classList.remove('open'); lb.setAttribute('aria-hidden','true');
+    document.body.style.overflow = ''; $('done').classList.remove('show');
+  }
+
+  // auto-hide controls while running
+  let idleT = null;
+  function idleKick(){
+    stage.classList.remove('idle'); clearTimeout(idleT);
+    idleT = setTimeout(() => { if (running) stage.classList.add('idle'); }, 2200);
+  }
+  stage.addEventListener('mousemove', idleKick);
+  stage.addEventListener('touchstart', idleKick, {passive:true});
+
+  go.addEventListener('click', open);
+  $('bPlay').onclick = toggle;
+  $('bBack').onclick = () => skip(-5);
+  $('bFwd').onclick = () => skip(5);
+  $('bSmaller').onclick = () => resize(-6);
+  $('bBigger').onclick = () => resize(6);
+  $('bMirror').onclick = mirror;
+  $('bFull').onclick = full;
+  $('bRestart').onclick = restart;
+  $('bClose').onclick = close;
+  $('dRestart').onclick = () => { restart(); play(); };
+  $('dClose').onclick = close;
+  viewport.addEventListener('click', toggle);
+
+  document.addEventListener('keydown', e => {
+    if (!lb.classList.contains('open')) return;
+    const k = e.key;
+    if (k === ' ' || k === 'Spacebar'){ e.preventDefault(); toggle(); }
+    else if (k === 'Escape'){ if (!document.fullscreenElement) close(); }
+    else if (k === 'ArrowLeft'){ e.preventDefault(); skip(-5); }
+    else if (k === 'ArrowRight'){ e.preventDefault(); skip(5); }
+    else if (k === 'ArrowUp'){ e.preventDefault(); resize(6); }
+    else if (k === 'ArrowDown'){ e.preventDefault(); resize(-6); }
+    else if (k === 'm' || k === 'M') mirror();
+    else if (k === 'f' || k === 'F') full();
+    else if (k === 'r' || k === 'R') restart();
+    idleKick();
+  });
+
+  window.addEventListener('resize', () => { if (lb.classList.contains('open')) layout(); });
+  document.addEventListener('fullscreenchange', () => { if (lb.classList.contains('open')) setTimeout(layout, 60); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (lb.classList.contains('open')) layout(); });
+})();
+</script>
+</body>
+</html>
