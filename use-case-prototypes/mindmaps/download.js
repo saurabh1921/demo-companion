@@ -20,14 +20,19 @@ function mapToDoc(m) {
   const bullets = (list, pad) => list.flatMap((n) => [`${pad}- ${n.content}`, ...bullets(n.children, pad + "  ")]);
   m.root.children.forEach((branch) => {
     out.push("---", `## ${branch.content}`);
-    if (m.layout === "book") branch.children.forEach((sec) => {
-      out.push(`### ${sec.content}`);
+    const section = (sec, h) => {
+      out.push(`${h} ${sec.content}`);
       sec.children.forEach((c) => {
         if (/quote/i.test(sec.content)) out.push(flat(c).map((t) => "> " + t).join("\n>\n"));
-        else if (c.children.length) out.push(`#### ${c.content}`, ...c.children.flatMap(flat));
+        else if (c.children.length) out.push(`${h}# ${c.content}`, ...c.children.flatMap(flat));
         else out.push(c.content);
       });
+    };
+    if (m.layout === "book" && /^additional resources$/i.test(branch.content.trim())) branch.children.forEach((part) => {
+      out.push(`### ${part.content}`);
+      part.children.forEach((sec) => section(sec, "####"));
     });
+    else if (m.layout === "book") branch.children.forEach((sec) => section(sec, "###"));
     else {
       let loose = [], headed = false;   // a point after a ### heading needs its own heading
       const flush = () => { if (loose.length) out.push(bullets(loose, "").join("\n")); loose = []; };

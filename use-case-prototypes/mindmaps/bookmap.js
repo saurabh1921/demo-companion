@@ -24,8 +24,12 @@ function createBookMap(wrap, map, opts) {
 
   // depth 1 = chapter, 2 = section (Main ideas, Key quotes, ...), 3 = card.
   // Anything below a card is shown inside it as its notes.
-  function make(src, depth, side, hue, kind) {
-    const n = { src, depth, side, kids: [], open: false };
+  // "Additional Resources" holds whole parts (preface, introduction, ...), so everything
+  // in it sits one column further out: depth is the column, lv is how the node looks.
+  const GROUP = /^additional resources$/i;
+  function make(src, col, side, hue, kind, shift = 0) {
+    const depth = col - shift, n = { src, depth: col, lv: depth, side, kids: [], open: false };
+    const group = col === 1 && GROUP.test(src.content.trim());
     if (depth === 2) kind = /quote/i.test(src.content) ? "quote" : /summary/i.test(src.content) ? "summary" : "point";
     const branch = depth < 3 && src.children.length > 0;
     n.el = document.createElement(branch ? "button" : "div");
@@ -38,8 +42,8 @@ function createBookMap(wrap, map, opts) {
       n.el.innerHTML = `<div class="bm-head">${text(src.content)}</div>` + notes.join("");
     }
     if (branch) {
-      n.kids = src.children.map((c) => make(c, depth + 1, side, hue, kind));
-      n.open = re ? src.children.some(deepHit) : level < 0 || depth < level;
+      n.kids = src.children.map((c) => make(c, col + 1, side, hue, kind, group ? 1 : shift));
+      n.open = re ? src.children.some(deepHit) : level < 0 || col < level;
       n.el.addEventListener("click", () => toggle(n));
     }
     n.hit = !!re && (re.test(src.content) || (depth === 3 && deepHit(src)));
@@ -79,20 +83,20 @@ function createBookMap(wrap, map, opts) {
     const paths = [];
     [1, -1].forEach((side) => {
       const list = tops.filter((n) => n.side === side);
-      const colW = [0, 0, 0, 0];
+      const colW = [0, 0, 0, 0, 0];
       all.forEach((n) => { if (n.on && n.side === side) colW[n.depth] = Math.max(colW[n.depth], n.w); });
       const colX = [0, root.w / 2 + GAP_X * 1.6];
-      colX[2] = colX[1] + colW[1] + GAP_X; colX[3] = colX[2] + colW[2] + GAP_X;
+      colX[2] = colX[1] + colW[1] + GAP_X; colX[3] = colX[2] + colW[2] + GAP_X; colX[4] = colX[3] + colW[3] + GAP_X;
       const size = (n) => {
         const k = shown(n);
-        n.kh = k.reduce((s, c) => s + size(c), 0) + Math.max(0, k.length - 1) * GAP_Y[n.depth + 1];
+        n.kh = k.reduce((s, c) => s + size(c), 0) + Math.max(0, k.length - 1) * (k.length ? GAP_Y[k[0].lv] : 0);
         return (n.th = Math.max(n.h, n.kh));
       };
       const place = (n, top) => {
         n.y = top + n.th / 2;
         n.x = side > 0 ? colX[n.depth] + n.w / 2 : -colX[n.depth] - n.w / 2;
         let t = n.y - n.kh / 2;
-        shown(n).forEach((c) => { place(c, t); t += c.th + GAP_Y[c.depth]; });
+        shown(n).forEach((c) => { place(c, t); t += c.th + GAP_Y[c.lv]; });
       };
       const total = list.reduce((s, n) => s + size(n), 0) + Math.max(0, list.length - 1) * GAP_Y[1];
       let t = -total / 2;
@@ -101,9 +105,9 @@ function createBookMap(wrap, map, opts) {
       const link = (p, c, i, count) => {
         // Spread the lines along the cover's edge so they do not meet in one point.
         const y1 = p === root ? ((i + 0.5) / count - 0.5) * root.h * 0.8 : p.y;
-        const x1 = p.x + side * p.w / 2, tip = c.x - side * (c.w / 2 + 3), a = [0, 13, 11, 9][c.depth];
+        const x1 = p.x + side * p.w / 2, tip = c.x - side * (c.w / 2 + 3), a = [0, 13, 11, 9][c.lv];
         const x2 = tip - side * a * 0.8, mx = (x1 + x2) / 2, hue = `style="--h:${c.el.style.getPropertyValue("--h")}"`;
-        paths.push(`<path class="bm-l${c.depth}" ${hue} d="M${x1},${y1}C${mx},${y1} ${mx},${c.y} ${x2},${c.y}"/>`,
+        paths.push(`<path class="bm-l${c.lv}" ${hue} d="M${x1},${y1}C${mx},${y1} ${mx},${c.y} ${x2},${c.y}"/>`,
           `<path class="bm-tip" ${hue} d="M${tip},${c.y}L${tip - side * a},${c.y - a / 2}V${c.y + a / 2}Z"/>`);
         shown(c).forEach((g, j, l) => link(c, g, j, l.length));
       };
@@ -163,7 +167,9 @@ function createBookMap(wrap, map, opts) {
   function focus(n, smooth) {
     const list = [];
     (function walk(x) { list.push(x); shown(x).forEach(walk); })(n);
-    const up = tops.find((c) => c === n || c.kids.some((s) => s === n || s.kids.includes(n)));
+    const holds = (c) => c === n || c.kids.some(holds);
+    let up = tops.find(holds);
+    if (up !== n && GROUP.test(up.src.content.trim())) up = up.kids.find(holds);
     let b = boxOf([up, ...list]), k = scaleFor(b, 1.25);
     if (k < 0.75) { b = boxOf(list); k = scaleFor(b, 1.25); }   // no room for the chapter as well
     if (k < 0.75 && list.length > 1) { b = boxOf(shown(n)); k = scaleFor(b, 1.25); }   // small screen: the opened nodes only
